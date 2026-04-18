@@ -1,0 +1,79 @@
+pipeline {
+    agent any
+    tools {
+        jdk 'myjdk'
+        nodejs 'mynode'
+    }
+    environment {
+        SCANNER_HOME=tool 'bob'
+    }
+    stages{
+        stage ("clean-workspace") {
+            steps {
+                cleanWs()
+            }
+        }
+        stage ("git") {
+            steps {
+                git "https://github.com/poludasuumesh/Zomato-Project.git"
+            }
+        }
+        stage("Sonarqube Analysis") {
+            steps{
+                withSonarQubeEnv('bob') {
+                    sh ''' $SCANNER_HOME/bin/sonar-scanner -Dsonar.projectName=zomato \
+                    -Dsonar.projectKey=zomato '''
+                }
+            }
+        }
+        stage ("quality gates") {
+            steps {
+                script {
+                    waitForQualityGate abortPipeline: false, credentialsId: 'sonar-id'
+                }
+            }
+        }
+        stage ("dependencies install") {
+            steps {
+                sh 'npm install'
+            }
+        }
+        stage ("owasp") {
+            steps {
+                dependencyCheck additionalArguments: '--scan ./ --disableYarnAudit --disableNodeAudit ', odcInstallation: 'hi'
+                dependencyCheckPublisher pattern: '**/dependency-check-report.xml'
+            }
+        }
+        stage ("image-build") {
+            steps {
+                sh 'docker build -t myimage .'
+            }
+        }
+        stage ("trivy") {
+            steps {
+                sh 'trivy fs . > trivyfs.txt'
+            }
+        }
+        stage ("trivy scan") {
+            steps {
+                sh 'trivy image myimage'
+            }
+        }
+        stage ("docker hub") {
+            steps {
+                script {
+                    withDockerRegistry(credentialsId: '45b52171-117c-4993-9d8e-3478eb488b95') {
+                            sh 'docker tag myimage poludasuumesh/pipeline:zomato'
+                            sh 'docker push poludasuumesh/pipeline:zomato'
+                    }
+                }
+            }
+        }
+        stage ("deployment") {
+            steps {
+                sh 'docker run -itd --name mycont -p 1234:3000 poludasuumesh/pipeline:zomato'
+            }
+        }
+
+    }
+}
