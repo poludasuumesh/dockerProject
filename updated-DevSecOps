@@ -1,0 +1,78 @@
+pipeline {
+    agent any
+    tools {
+        jdk 'jjk'
+        nodejs 'bumble'
+    }
+    environment {
+        SCANNER_HOME = tool 'hello'
+    }
+    stages {
+        stage ("clean workspace") {
+            steps {
+                cleanWs()
+            }
+        }
+        stage ("git") {
+            steps {
+                git "https://github.com/poludasuumesh/Zomato-Project.git"
+            }
+        }
+        stage ("cqa") {
+            steps {
+                withSonarQubeEnv('hello') {
+                    sh ''' $SCANNER_HOME/bin/sonar-scanner -Dsonar.projectName=zomato \
+                    -Dsonar.projectKey=zomato '''
+                }
+            }
+        }
+        stage ("quality gates") {
+            steps {
+                script {
+                    waitForQualityGate abortPipeline: false, credentialsId: 'blade'
+                }
+            }
+        }
+        stage ("install-dependencies") {
+            steps {
+                sh 'npm install'
+            }
+        }
+        stage ("owasp") {
+            steps {
+                dependencyCheck additionalArguments: '--scan ./ --disableYarnAudit --disableNodeAudit', odcInstallation: 'bee'
+                dependencyCheckPublisher pattern: '**/dependency-check-report.xml'
+            }
+        }
+        stage ("build-Image") {
+            steps {
+                sh 'docker build -t one .'
+            }
+        }
+        stage ("trivy") {
+            steps {
+                sh 'trivy fs . >trivyfs.txt'
+            }
+        }
+        stage ("trivy-imagescan") {
+            steps {
+               sh 'trivy image one'
+            }
+        }
+        stage ("dockerpush") {
+            steps {
+                script {
+                    withDockerRegistry(credentialsId: 'dad14ff2-58cd-4135-bf0b-8529c0f50d6f') {
+                         sh 'docker tag one poludasuumesh/pipeline:haha'
+                         sh 'docker push poludasuumesh/pipeline:haha '
+                    }
+                }
+            }
+        }
+        stage ("container") {
+            steps {
+                sh 'docker run -itd --name mycont -p 1234:3000 poludasuumesh/pipeline:haha'
+            }
+        }
+    }
+}
